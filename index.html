@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10141c">
+  <title>PixelScope — 画像の光を，読み解く。</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <a class="brand" href="#" aria-label="PixelScope ホーム">
+        <span class="brand-icon"><span></span></span>
+        <span>pixel<span class="brand-light">scope</span><small>IMAGE ANALYSIS TOOL</small></span>
+      </a>
+      <div class="sidebar-label">WORKSPACE</div>
+      <div class="nav-active"><span class="nav-icon">⌗</span> ピクセル解析 <span class="nav-dot"></span></div>
+      <div class="sidebar-bottom">
+        <div class="privacy-icon">◇</div>
+        <strong>プライベートな解析</strong>
+        <p>画像はブラウザー内で処理され，外部に送信されません。</p>
+        <span>PIXELSCOPE &nbsp; / &nbsp; V1.0</span>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="content">
+        <div class="page-heading">
+          <div>
+            <div class="eyebrow"><span></span> IMAGE ANALYSIS WORKSPACE</div>
+            <h1>画像の光を，<span>読み解く。</span></h1>
+            <p>画像上のピクセルを選択して，色と明るさの分布を分析します。</p>
+          </div>
+          <div class="upload-area"><div class="byline">by K.Kitaoka</div><label class="upload-button" for="file-input"><span>＋</span> 画像をアップロード</label></div>
+          <input id="file-input" type="file" accept="image/*,.heic,.heif" hidden>
+        </div>
+
+        <div id="message" class="message" role="status" aria-live="polite"></div>
+        <div class="workspace">
+          <section class="panel image-panel">
+            <div class="image-toolbar">
+              <div class="file-info"><span class="file-icon">▧</span><div><strong id="file-name">画像が選択されていません</strong><small id="image-size">—</small></div></div>
+            </div>
+            <div class="image-controls"><button id="zoom-out" class="zoom-btn" type="button" title="縮小">−</button><span id="zoom-level">100%</span><button id="zoom-in" class="zoom-btn" type="button" title="拡大">+</button><button id="toggle-select" class="zoom-btn mode-toggle active" type="button" title="ピクセル選択" aria-label="ピクセル選択" aria-pressed="true">◎</button><button id="toggle-scale" class="zoom-btn mode-toggle" type="button" title="スケール設定" aria-label="スケール設定" aria-pressed="false" disabled>📐</button><input id="scale-length" class="scale-length" type="text" inputmode="decimal" placeholder="10.0 mm" aria-label="スケールの実際の長さと単位" disabled></div>
+            <div id="drop-zone" class="image-stage">
+              <div id="empty-image" class="empty-image">画像をアップロード，またはここにドロップ</div>
+              <div id="image-wrap" class="image-wrap" hidden>
+                <canvas id="image-canvas" aria-label="解析画像。クリックしてピクセルを選択"></canvas>
+                <canvas id="measurement-canvas" class="measurement-canvas" hidden></canvas>
+                <div id="origin-marker" class="origin-marker" aria-hidden="true"></div>
+                <div id="crosshair" class="crosshair" aria-hidden="true">＋</div>
+              </div>
+              <div id="stage-hint" class="stage-hint" hidden><span id="hint-icon">✦</span> <span id="hint-text">画像をクリックして測定点を選択</span></div>
+              <div class="drop-overlay">ここに画像をドロップ</div>
+            </div>
+            <div class="image-footer"><span><span class="footer-dot"></span> SELECTED PIXEL</span><span id="image-coordinates">X: — &nbsp;&nbsp; Y: —</span><span id="scale-status" class="scale-status" hidden></span><span>画像をドラッグ＆ドロップ</span></div>
+          </section>
+
+          <section class="panel inspector">
+            <div class="panel-header">
+              <div><div class="section-kicker">02 / PIXEL INSPECTOR</div><h2>選択ピクセル</h2></div>
+              <span class="target-icon">⊙</span>
+            </div>
+            <div class="inspector-body">
+              <div class="coordinate-title">POSITION <span>原点からの座標（右・上が正）</span></div>
+              <div class="position-row"><div><small>X</small><strong id="point-x">—</strong><em>px</em></div><div><small>Y</small><strong id="point-y">—</strong><em>px</em></div></div>
+              <div class="origin-controls"><span id="origin-position">原点: —</span><button id="set-origin" class="origin-button" type="button" disabled>選択点を原点に設定</button></div>
+              <div class="divider"></div>
+              <div class="coordinate-title">COLOR VALUES <span>色情報</span></div>
+              <div class="color-preview-row"><div id="color-swatch" class="color-swatch"></div><div><small>SELECTED COLOR</small><strong id="hex-value">#——</strong></div><span class="bit-label">8 BIT / CH</span></div>
+              <div class="rgb-list">
+                <div class="rgb-item"><span class="channel red">R</span><span>Red</span><div class="bar"><i id="bar-r"></i></div><strong id="value-r">—</strong></div>
+                <div class="rgb-item"><span class="channel green">G</span><span>Green</span><div class="bar"><i id="bar-g"></i></div><strong id="value-g">—</strong></div>
+                <div class="rgb-item"><span class="channel blue">B</span><span>Blue</span><div class="bar"><i id="bar-b"></i></div><strong id="value-b">—</strong></div>
+              </div>
+              <div class="brightness-box"><div><span class="sun">☼</span><div><strong>明るさ</strong><small>輝度 / Rec. 709</small></div></div><p><strong id="brightness-value">—</strong><span> / 255</span></p></div>
+              <p class="inspector-note">輝度 = 0.2126 R + 0.7152 G + 0.0722 B<br>透明画像は黒背景に合成した値を表示します。</p>
+            </div>
+          </section>
+
+          <section class="panel profile-panel">
+            <div class="panel-header profile-header">
+              <div><div class="section-kicker">03 / LIGHT PROFILE</div><h2>明るさのプロファイル</h2><p>原点を通るピクセルの変化（右・上が正）</p></div>
+              <button id="download-button" class="download-button" type="button" disabled><span>↓</span> CSVをダウンロード</button>
+            </div>
+            <div class="chart-controls">
+              <div class="axis-tabs" role="group" aria-label="プロファイルの方向">
+                <button class="axis-tab active" data-axis="x" type="button" aria-pressed="true">X軸 <span>水平</span></button>
+                <button class="axis-tab" data-axis="y" type="button" aria-pressed="false">Y軸 <span>垂直</span></button>
+              </div>
+              <div class="legend" aria-label="グラフの表示項目">
+                <label><input type="checkbox" data-series="luminance" checked><span class="legend-dot lum"></span>明るさ</label>
+                <label><input type="checkbox" data-series="r" checked><span class="legend-dot red-bg"></span>R</label>
+                <label><input type="checkbox" data-series="g" checked><span class="legend-dot green-bg"></span>G</label>
+                <label><input type="checkbox" data-series="b" checked><span class="legend-dot blue-bg"></span>B</label>
+              </div>
+            </div>
+            <div class="chart-container"><canvas id="chart" role="img" aria-label="原点を通る明るさとRGBのプロファイル"></canvas></div>
+            <div class="chart-footer"><span id="profile-description">画像を選択してください</span><span>輝度・RGB値 <b>0–255</b></span><span>原点 <b id="profile-position">—</b></span></div>
+          </section>
+        </div>
+        <footer class="page-footer"><span>PIXELSCOPE <i> / </i> すべてのピクセルに，新しい発見を。</span><span>MADE FOR CURIOSITY ✳</span></footer>
+      </div>
+    </main>
+  </div>
+  <script src="vendor/libheif-js/libheif-bundle.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

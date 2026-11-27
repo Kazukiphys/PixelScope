@@ -1,0 +1,8 @@
+{
+  "name": "pixelscope",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "libheif-js": "1.23.5"
+  }
+}
