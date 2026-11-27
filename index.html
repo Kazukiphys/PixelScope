@@ -42,7 +42,7 @@
             <div class="image-toolbar">
               <div class="file-info"><span class="file-icon">▧</span><div><strong id="file-name">画像が選択されていません</strong><small id="image-size">—</small></div></div>
             </div>
-            <div class="image-controls"><button id="zoom-out" class="zoom-btn" type="button" title="縮小">−</button><span id="zoom-level">100%</span><button id="zoom-in" class="zoom-btn" type="button" title="拡大">+</button><button id="toggle-select" class="zoom-btn mode-toggle active" type="button" title="ピクセル選択" aria-label="ピクセル選択" aria-pressed="true">◎</button><button id="toggle-scale" class="zoom-btn mode-toggle" type="button" title="スケール設定" aria-label="スケール設定" aria-pressed="false" disabled>📐</button><input id="scale-length" class="scale-length" type="text" inputmode="decimal" placeholder="10.0 mm" aria-label="スケールの実際の長さと単位" disabled></div>
+            <div class="image-controls"><button id="zoom-out" class="zoom-btn" type="button" title="縮小">−</button><span id="zoom-level">100%</span><button id="zoom-in" class="zoom-btn" type="button" title="拡大">+</button><button id="toggle-select" class="zoom-btn mode-toggle active" type="button" title="ピクセル選択" aria-label="ピクセル選択" aria-pressed="true">◎</button><button id="toggle-scale" class="zoom-btn mode-toggle" type="button" title="スケール設定" aria-label="スケール設定" aria-pressed="false" disabled>📐</button><input id="scale-length" class="scale-length" type="number" min="0" step="any" inputmode="decimal" placeholder="0.01" aria-label="スケールの実際の長さ（m）" disabled><span class="scale-unit" aria-hidden="true">m</span></div>
             <div id="drop-zone" class="image-stage">
               <div id="empty-image" class="empty-image">画像をアップロード，またはここにドロップ</div>
               <div id="image-wrap" class="image-wrap" hidden>
@@ -96,7 +96,7 @@
                 <label><input type="checkbox" data-series="b" checked><span class="legend-dot blue-bg"></span>B</label>
               </div>
             </div>
-            <div class="chart-container"><canvas id="chart" role="img" aria-label="原点を通る明るさとRGBのプロファイル"></canvas></div>
+            <div class="chart-container"><canvas id="chart" role="img" aria-label="原点を通る明るさとRGBのプロファイル。縦軸を上下にドラッグして拡大"></canvas></div>
             <div class="chart-footer"><span id="profile-description">画像を選択してください</span><span>輝度・RGB値 <b>0–255</b></span><span>原点 <b id="profile-position">—</b></span></div>
           </section>
         </div>

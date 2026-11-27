@@ -38,6 +38,7 @@ button{cursor:pointer}
 .scale-length{width:88px;min-width:80px;height:29px;padding:5px 7px;border:1px solid #3d4a56;border-radius:4px;background:#111720;color:#e5ece8;font:10px var(--mono)}
 .scale-length::placeholder{color:#7d8b98}
 .scale-length:disabled{opacity:.45}
+.image-controls .scale-unit{min-width:0;margin-left:-6px;cursor:default}
 .image-wrap{transform-origin:center center;will-change:transform}
 .image-wrap.pan-mode.can-pan{cursor:grab;touch-action:none}
 .image-wrap.pan-mode.can-pan canvas{cursor:grab}

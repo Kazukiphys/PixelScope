@@ -12,12 +12,21 @@ const imageWrap = document.querySelector('#image-wrap');
 const crosshair = document.querySelector('#crosshair');
 const originMarker = document.querySelector('#origin-marker');
 const message = document.querySelector('#message');
-const state = { pixels: null, width: 0, height: 0, x: 0, y: 0, originX: 0, originY: 0, axis: 'x', name: '', loadId: 0, zoom: 1, panX: 0, panY: 0, selecting: true, scaling: false, scalePoints: [], scalePixelDist: 0, scalePhysicalDist: 0, scaleUnit: 'mm', axisAngle: 0 };
+const state = { pixels: null, width: 0, height: 0, x: 0, y: 0, originX: 0, originY: 0, axis: 'x', name: '', loadId: 0, zoom: 1, panX: 0, panY: 0, selecting: true, scaling: false, scalePoints: [], scalePixelDist: 0, scalePhysicalDist: 0, chartYZoom: 1, axisAngle: 0 };
 const colors = { luminance: '#303038', r: '#cb3444', g: '#18813d', b: '#245bc2' };
 let heifLibrary;
 
 function setText(selector, value) {
   document.querySelector(selector).textContent = value;
+}
+
+function getMetersPerPixel() {
+  if (!state.scalePixelDist || !state.scalePhysicalDist) return null;
+  return state.scalePhysicalDist / state.scalePixelDist;
+}
+
+function formatMeters(value, precision = 4) {
+  return Number(value.toPrecision(precision)).toString();
 }
 
 function getImageCoordinatesFromEvent(event) {
@@ -94,6 +103,7 @@ function loadCanvas(source, name) {
   state.scalePoints = [];
   state.scalePixelDist = 0;
   state.scalePhysicalDist = 0;
+  state.chartYZoom = 1;
   state.axisAngle = 0;
   document.querySelector('#scale-length').value = '';
   document.querySelector('#scale-length').disabled = false;
@@ -245,13 +255,17 @@ function drawChart() {
   const left = 54, right = 12, top = 18, bottom = 43;
   const plotWidth = Math.max(1, width - left - right);
   const plotHeight = Math.max(1, height - top - bottom);
+  const yRange = 255 / state.chartYZoom;
+  const yMin = 127.5 - yRange / 2;
+  const yForLevel = level => top + plotHeight * (1 - (level - yMin) / yRange);
   chartContext.fillStyle = '#ffffff';
   chartContext.fillRect(0, 0, width, height);
   chartContext.fillStyle = '#52606a';
   chartContext.font = '11px "Noto Sans JP", sans-serif';
   chartContext.textAlign = 'center';
   chartContext.textBaseline = 'bottom';
-  chartContext.fillText('原点からの距離（px）', left + plotWidth / 2, height - 2);
+  const metersPerPixel = getMetersPerPixel();
+  chartContext.fillText(`原点からの距離（${metersPerPixel === null ? 'px' : 'm'}）`, left + plotWidth / 2, height - 2);
   chartContext.save();
   chartContext.translate(13, top + plotHeight / 2);
   chartContext.rotate(-Math.PI / 2);
@@ -279,20 +293,40 @@ function drawChart() {
   chartContext.lineWidth = 1;
   chartContext.textAlign = 'right';
   chartContext.textBaseline = 'middle';
-  for (const level of [0, 64, 128, 192, 255]) {
-    const y = top + plotHeight * (1 - level / 255);
+  const yTicks = state.chartYZoom === 1
+    ? [0, 64, 128, 192, 255]
+    : Array.from({ length: 5 }, (_, index) => yMin + yRange * index / 4);
+  for (const level of yTicks) {
+    const y = yForLevel(level);
     chartContext.beginPath();
     chartContext.moveTo(left, y);
     chartContext.lineTo(width - right, y);
     chartContext.stroke();
-    chartContext.fillText(level, left - 9, y);
+    const label = state.chartYZoom === 1 ? String(level) : Number(level.toPrecision(4)).toString();
+    chartContext.fillText(label, left - 9, y);
   }
   chartContext.textAlign = 'center';
   chartContext.textBaseline = 'top';
   const tickCoordinates = [firstCoordinate, Math.round((firstCoordinate + lastCoordinate) / 2), lastCoordinate];
   if (firstCoordinate <= 0 && lastCoordinate >= 0) tickCoordinates.push(0);
-  for (const coordinate of [...new Set(tickCoordinates)].sort((a, b) => a - b)) {
-    chartContext.fillText(coordinate, xForCoordinate(coordinate), height - bottom + 8);
+  const candidates = [...new Set(tickCoordinates)].map(coordinate => {
+    const label = metersPerPixel === null ? String(coordinate) : formatMeters(coordinate * metersPerPixel);
+    return {
+      label,
+      x: xForCoordinate(coordinate),
+      width: chartContext.measureText(label).width,
+      priority: coordinate === 0 ? 0 : coordinate === firstCoordinate || coordinate === lastCoordinate ? 1 : 2
+    };
+  }).sort((a, b) => a.priority - b.priority || a.x - b.x);
+  const visibleTicks = [];
+  for (const candidate of candidates) {
+    const overlaps = visibleTicks.some(tick =>
+      Math.abs(candidate.x - tick.x) < (candidate.width + tick.width) / 2 + 8
+    );
+    if (!overlaps) visibleTicks.push(candidate);
+  }
+  for (const tick of visibleTicks.sort((a, b) => a.x - b.x)) {
+    chartContext.fillText(tick.label, tick.x, height - bottom + 8);
   }
   
   chartContext.save();
@@ -313,6 +347,10 @@ function drawChart() {
   chartContext.stroke();
   
   chartContext.restore();
+  chartContext.save();
+  chartContext.beginPath();
+  chartContext.rect(left, top, plotWidth, plotHeight);
+  chartContext.clip();
   for (const checkbox of document.querySelectorAll('[data-series]')) {
     if (!checkbox.checked) continue;
     const key = checkbox.dataset.series;
@@ -321,14 +359,53 @@ function drawChart() {
     chartContext.beginPath();
     values.forEach((value, i) => {
       const x = xForCoordinate(value.x);
-      const y = top + plotHeight * (1 - value[key] / 255);
+      const y = yForLevel(value[key]);
       if (i === 0) chartContext.moveTo(x, y);
       else chartContext.lineTo(x, y);
     });
-    if (!last) chartContext.lineTo(left + 1, top + plotHeight * (1 - values[0][key] / 255));
+    if (!last) chartContext.lineTo(left + 1, yForLevel(values[0][key]));
     chartContext.stroke();
   }
+  chartContext.restore();
 }
+
+let chartYAxisDrag = null;
+
+function isChartYAxisHit(event) {
+  const bounds = chart.getBoundingClientRect();
+  const x = event.clientX - bounds.left;
+  const y = event.clientY - bounds.top;
+  return x >= 0 && x <= 54 && y >= 18 && y <= bounds.height - 43;
+}
+
+chart.addEventListener('pointermove', event => {
+  if (chartYAxisDrag && chartYAxisDrag.pointerId === event.pointerId) {
+    const dragDistance = chartYAxisDrag.startY - event.clientY;
+    state.chartYZoom = Math.max(1, Math.min(8, chartYAxisDrag.startZoom * Math.exp(dragDistance / 100)));
+    drawChart();
+    event.preventDefault();
+    return;
+  }
+  chart.style.cursor = state.pixels && isChartYAxisHit(event) ? 'ns-resize' : '';
+});
+
+chart.addEventListener('pointerdown', event => {
+  if (event.button !== 0 || !state.pixels || !isChartYAxisHit(event)) return;
+  chartYAxisDrag = { pointerId: event.pointerId, startY: event.clientY, startZoom: state.chartYZoom };
+  chart.setPointerCapture(event.pointerId);
+  chart.style.cursor = 'ns-resize';
+  event.preventDefault();
+});
+
+function endChartYAxisDrag(event) {
+  if (!chartYAxisDrag || chartYAxisDrag.pointerId !== event.pointerId) return;
+  if (chart.hasPointerCapture(event.pointerId)) chart.releasePointerCapture(event.pointerId);
+  chartYAxisDrag = null;
+  chart.style.cursor = state.pixels && isChartYAxisHit(event) ? 'ns-resize' : '';
+}
+
+chart.addEventListener('pointerup', endChartYAxisDrag);
+chart.addEventListener('pointercancel', endChartYAxisDrag);
 
 const handleCanvasClick = event => {
   if (state.scaling) {
@@ -554,13 +631,18 @@ dropZone.addEventListener('drop', event => {
   loadFile(event.dataTransfer.files[0]);
 });
 document.querySelector('#download-button').addEventListener('click', () => {
+  const metersPerPixel = getMetersPerPixel();
+  const coordinateUnit = metersPerPixel === null ? 'px' : 'm';
+  const formatCoordinate = coordinate => metersPerPixel === null
+    ? coordinate
+    : Number((coordinate * metersPerPixel).toPrecision(12)).toString();
   const headerCols = [
-    'x[px]',
+    `x[${coordinateUnit}]`,
     'luminance_x[0-255]',
     'Rx[0-255]',
     'Gx[0-255]',
     'Bx[0-255]',
-    'y[px]',
+    `y[${coordinateUnit}]`,
     'luminance_y[0-255]',
     'Ry[0-255]',
     'Gy[0-255]',
@@ -574,12 +656,12 @@ document.querySelector('#download-button').addEventListener('click', () => {
     const xPoint = xProfile[i];
     const yPoint = yProfile[i];
     rows.push([
-      xPoint ? xPoint.x : '',
+      xPoint ? formatCoordinate(xPoint.x) : '',
       xPoint ? xPoint.luminance.toFixed(4) : '',
       xPoint ? xPoint.r : '',
       xPoint ? xPoint.g : '',
       xPoint ? xPoint.b : '',
-      yPoint ? yPoint.x : '',
+      yPoint ? formatCoordinate(yPoint.x) : '',
       yPoint ? yPoint.luminance.toFixed(4) : '',
       yPoint ? yPoint.r : '',
       yPoint ? yPoint.g : '',
@@ -598,21 +680,13 @@ document.querySelector('#download-button').addEventListener('click', () => {
 
 function applyScaleInput() {
   if (!state.scalePixelDist) return false;
-  const value = document.querySelector('#scale-length').value.trim();
-  const match = value.match(/^((?:\d+(?:\.\d*)?|\.\d+))\s*([a-zA-Zµμ]+)$/);
-  if (!match) {
-    if (value) document.querySelector('#hint-text').textContent = '長さと単位を「10.0 mm」の形式で入力してください';
-    return false;
-  }
-
-  const distance = Number(match[1]);
+  const distance = Number(document.querySelector('#scale-length').value);
   if (!Number.isFinite(distance) || distance <= 0) {
     document.querySelector('#hint-text').textContent = 'スケールの長さは0より大きい数値で入力してください';
     return false;
   }
 
   state.scalePhysicalDist = distance;
-  state.scaleUnit = match[2].toLowerCase();
   updateScaleStatus();
   document.querySelector('#hint-text').textContent = 'スケールを設定しました';
   return true;
@@ -620,10 +694,11 @@ function applyScaleInput() {
 
 function updateScaleStatus() {
   if (!state.scalePixelDist || !state.scalePhysicalDist) return;
-  const perPixel = (state.scalePhysicalDist / state.scalePixelDist).toFixed(4);
+  const perPixel = formatMeters(getMetersPerPixel());
   const scaleStatus = document.querySelector('#scale-status');
-  scaleStatus.textContent = `1 px = ${perPixel} ${state.scaleUnit}`;
+  scaleStatus.textContent = `1 px = ${perPixel} m`;
   scaleStatus.hidden = false;
+  drawChart();
 }
 
 document.querySelector('#toggle-select').addEventListener('click', () => {
