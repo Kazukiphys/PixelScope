@@ -50,6 +50,12 @@
                 <canvas id="measurement-canvas" class="measurement-canvas" hidden></canvas>
                 <div id="origin-marker" class="origin-marker" aria-hidden="true"></div>
                 <div id="crosshair" class="crosshair" aria-hidden="true">＋</div>
+                <div id="axis-rotation-cursor" class="axis-rotation-cursor" aria-hidden="true" hidden>
+                  <svg viewBox="0 0 32 32">
+                    <path d="M5 22 C9 10 23 10 27 22"></path>
+                    <path d="M5 22 6.5 14 M5 22 13 21 M27 22 19 21 M27 22 25.5 14"></path>
+                  </svg>
+                </div>
               </div>
               <div id="stage-hint" class="stage-hint" hidden><span id="hint-icon">✦</span> <span id="hint-text">画像をクリックして測定点を選択</span></div>
               <div class="drop-overlay">ここに画像をドロップ</div>
@@ -96,7 +102,7 @@
                 <label><input type="checkbox" data-series="b" checked><span class="legend-dot blue-bg"></span>B</label>
               </div>
             </div>
-            <div class="chart-container"><canvas id="chart" role="img" aria-label="原点を通る明るさとRGBのプロファイル。縦軸を上下にドラッグして拡大"></canvas></div>
+            <div class="chart-container"><canvas id="chart" role="img" aria-label="原点を通る明るさとRGBのプロファイル。縦軸を上下にドラッグして拡大、グラフを上下にドラッグして表示範囲を移動"></canvas></div>
             <div class="chart-footer"><span id="profile-description">画像を選択してください</span><span>輝度・RGB値 <b>0–255</b></span><span>原点 <b id="profile-position">—</b></span></div>
           </section>
         </div>

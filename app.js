@@ -11,8 +11,9 @@ const dropZone = document.querySelector('#drop-zone');
 const imageWrap = document.querySelector('#image-wrap');
 const crosshair = document.querySelector('#crosshair');
 const originMarker = document.querySelector('#origin-marker');
+const axisRotationCursor = document.querySelector('#axis-rotation-cursor');
 const message = document.querySelector('#message');
-const state = { pixels: null, width: 0, height: 0, x: 0, y: 0, originX: 0, originY: 0, axis: 'x', name: '', loadId: 0, zoom: 1, panX: 0, panY: 0, selecting: true, scaling: false, scalePoints: [], scalePixelDist: 0, scalePhysicalDist: 0, chartYZoom: 1, axisAngle: 0 };
+const state = { pixels: null, width: 0, height: 0, x: 0, y: 0, originX: 0, originY: 0, axis: 'x', name: '', loadId: 0, zoom: 1, panX: 0, panY: 0, selecting: true, scaling: false, scalePoints: [], scalePixelDist: 0, scalePhysicalDist: 0, chartYZoom: 1, chartYCenter: 127.5, axisAngle: 0 };
 const colors = { luminance: '#303038', r: '#cb3444', g: '#18813d', b: '#245bc2' };
 let heifLibrary;
 
@@ -67,6 +68,10 @@ function updateInteractionControls() {
   scaleButton.classList.toggle('active', state.scaling);
   scaleButton.setAttribute('aria-pressed', String(state.scaling));
   imageWrap.classList.toggle('pan-mode', !state.selecting && !state.scaling);
+  if (!state.selecting || state.scaling) {
+    zoomCanvas.style.cursor = '';
+    axisRotationCursor.hidden = true;
+  }
 }
 
 function luminance(r, g, b) {
@@ -104,7 +109,10 @@ function loadCanvas(source, name) {
   state.scalePixelDist = 0;
   state.scalePhysicalDist = 0;
   state.chartYZoom = 1;
+  state.chartYCenter = 127.5;
   state.axisAngle = 0;
+  axisRotationCursor.hidden = true;
+  zoomCanvas.style.cursor = '';
   document.querySelector('#scale-length').value = '';
   document.querySelector('#scale-length').disabled = false;
   document.querySelector('#scale-status').textContent = '';
@@ -256,7 +264,7 @@ function drawChart() {
   const plotWidth = Math.max(1, width - left - right);
   const plotHeight = Math.max(1, height - top - bottom);
   const yRange = 255 / state.chartYZoom;
-  const yMin = 127.5 - yRange / 2;
+  const yMin = Math.max(0, state.chartYCenter - yRange / 2);
   const yForLevel = level => top + plotHeight * (1 - (level - yMin) / yRange);
   chartContext.fillStyle = '#ffffff';
   chartContext.fillRect(0, 0, width, height);
@@ -293,7 +301,8 @@ function drawChart() {
   chartContext.lineWidth = 1;
   chartContext.textAlign = 'right';
   chartContext.textBaseline = 'middle';
-  const yTicks = state.chartYZoom === 1
+  const isDefaultYView = state.chartYZoom === 1 && state.chartYCenter === 127.5;
+  const yTicks = isDefaultYView
     ? [0, 64, 128, 192, 255]
     : Array.from({ length: 5 }, (_, index) => yMin + yRange * index / 4);
   for (const level of yTicks) {
@@ -302,7 +311,7 @@ function drawChart() {
     chartContext.moveTo(left, y);
     chartContext.lineTo(width - right, y);
     chartContext.stroke();
-    const label = state.chartYZoom === 1 ? String(level) : Number(level.toPrecision(4)).toString();
+    const label = isDefaultYView ? String(level) : Number(level.toPrecision(4)).toString();
     chartContext.fillText(label, left - 9, y);
   }
   chartContext.textAlign = 'center';
@@ -369,7 +378,7 @@ function drawChart() {
   chartContext.restore();
 }
 
-let chartYAxisDrag = null;
+let chartDrag = null;
 
 function isChartYAxisHit(event) {
   const bounds = chart.getBoundingClientRect();
@@ -378,36 +387,71 @@ function isChartYAxisHit(event) {
   return x >= 0 && x <= 54 && y >= 18 && y <= bounds.height - 43;
 }
 
+function isChartPlotHit(event) {
+  const bounds = chart.getBoundingClientRect();
+  const x = event.clientX - bounds.left;
+  const y = event.clientY - bounds.top;
+  return x >= 54 && x <= bounds.width - 12 && y >= 18 && y <= bounds.height - 43;
+}
+
 chart.addEventListener('pointermove', event => {
-  if (chartYAxisDrag && chartYAxisDrag.pointerId === event.pointerId) {
-    const dragDistance = chartYAxisDrag.startY - event.clientY;
-    state.chartYZoom = Math.max(1, Math.min(8, chartYAxisDrag.startZoom * Math.exp(dragDistance / 100)));
+  if (chartDrag && chartDrag.pointerId === event.pointerId) {
+    const dragDistance = event.clientY - chartDrag.startY;
+    if (chartDrag.mode === 'zoom') {
+      state.chartYZoom = Math.max(1, Math.min(8, chartDrag.startZoom * Math.exp(-dragDistance / 100)));
+      state.chartYCenter = Math.max(state.chartYCenter, 255 / state.chartYZoom / 2);
+    } else {
+      const bounds = chart.getBoundingClientRect();
+      const plotHeight = Math.max(1, bounds.height - 18 - 43);
+      const yRange = 255 / state.chartYZoom;
+      state.chartYCenter = Math.max(chartDrag.startCenter + dragDistance * yRange / plotHeight, yRange / 2);
+    }
     drawChart();
     event.preventDefault();
     return;
   }
-  chart.style.cursor = state.pixels && isChartYAxisHit(event) ? 'ns-resize' : '';
+  chart.style.cursor = !state.pixels ? ''
+    : isChartYAxisHit(event) ? 'ns-resize'
+      : isChartPlotHit(event) ? 'grab'
+        : '';
 });
 
 chart.addEventListener('pointerdown', event => {
-  if (event.button !== 0 || !state.pixels || !isChartYAxisHit(event)) return;
-  chartYAxisDrag = { pointerId: event.pointerId, startY: event.clientY, startZoom: state.chartYZoom };
+  if (event.button !== 0 || !state.pixels) return;
+  const mode = isChartYAxisHit(event) ? 'zoom' : isChartPlotHit(event) ? 'pan' : null;
+  if (!mode) return;
+  chartDrag = {
+    pointerId: event.pointerId,
+    mode,
+    startY: event.clientY,
+    startZoom: state.chartYZoom,
+    startCenter: state.chartYCenter
+  };
   chart.setPointerCapture(event.pointerId);
-  chart.style.cursor = 'ns-resize';
+  chart.style.cursor = mode === 'zoom' ? 'ns-resize' : 'grabbing';
   event.preventDefault();
 });
 
-function endChartYAxisDrag(event) {
-  if (!chartYAxisDrag || chartYAxisDrag.pointerId !== event.pointerId) return;
+function endChartDrag(event) {
+  if (!chartDrag || chartDrag.pointerId !== event.pointerId) return;
   if (chart.hasPointerCapture(event.pointerId)) chart.releasePointerCapture(event.pointerId);
-  chartYAxisDrag = null;
-  chart.style.cursor = state.pixels && isChartYAxisHit(event) ? 'ns-resize' : '';
+  chartDrag = null;
+  chart.style.cursor = !state.pixels ? ''
+    : isChartYAxisHit(event) ? 'ns-resize'
+      : isChartPlotHit(event) ? 'grab'
+        : '';
 }
 
-chart.addEventListener('pointerup', endChartYAxisDrag);
-chart.addEventListener('pointercancel', endChartYAxisDrag);
+chart.addEventListener('pointerup', endChartDrag);
+chart.addEventListener('pointercancel', endChartDrag);
+
+let suppressAxisRotationClick = false;
 
 const handleCanvasClick = event => {
+  if (suppressAxisRotationClick) {
+    suppressAxisRotationClick = false;
+    return;
+  }
   if (state.scaling) {
     const coords = getImageCoordinatesFromEvent(event);
     
@@ -423,7 +467,7 @@ const handleCanvasClick = event => {
         state.scalePixelDist = dist;
         drawMeasurement();
         if (!applyScaleInput() && !document.querySelector('#scale-length').value.trim()) {
-          document.querySelector('#hint-text').textContent = '線を設定しました。長さを「10.0 mm」の形式で入力してください';
+          document.querySelector('#hint-text').textContent = '線を設定しました。長さをメートル単位の数値で入力してください';
         }
       } else {
         document.querySelector('#hint-text').textContent = '2点が近すぎます。離れた点を選んでください';
@@ -547,27 +591,19 @@ function drawMeasurement() {
     zoomContext.arc(state.originX, state.originY, 3, 0, Math.PI * 2);
     zoomContext.fill();
     
-    // Draw axes (possibly rotated)
-    zoomContext.translate(state.originX, state.originY);
-    zoomContext.rotate(state.axisAngle);
-    zoomContext.translate(-state.originX, -state.originY);
-    
-    // Draw dashed axes with better visibility
+    // Draw perpendicular axes long enough to reach the canvas edges at every angle.
     zoomContext.setLineDash([5, 5]);
     zoomContext.strokeStyle = '#d6ffac';
     zoomContext.lineWidth = 1.5;
-    
-    // X-axis (horizontal line at originY)
-    zoomContext.beginPath();
-    zoomContext.moveTo(0, state.originY);
-    zoomContext.lineTo(canvas.width, state.originY);
-    zoomContext.stroke();
-    
-    // Y-axis (vertical line at originX)
-    zoomContext.beginPath();
-    zoomContext.moveTo(state.originX, 0);
-    zoomContext.lineTo(state.originX, canvas.height);
-    zoomContext.stroke();
+    const axisLength = Math.hypot(canvas.width, canvas.height);
+    for (const angle of [state.axisAngle, state.axisAngle - Math.PI / 2]) {
+      const dx = Math.cos(angle) * axisLength;
+      const dy = Math.sin(angle) * axisLength;
+      zoomContext.beginPath();
+      zoomContext.moveTo(state.originX - dx, state.originY - dy);
+      zoomContext.lineTo(state.originX + dx, state.originY + dy);
+      zoomContext.stroke();
+    }
     
     zoomContext.restore();
 
@@ -741,46 +777,99 @@ document.querySelector('#scale-length').addEventListener('keydown', event => {
 window.addEventListener('resize', drawChart);
 drawChart();
 
-// Axis rotation support
-let isRotatingAxis = false;
-let rotationStartAngle = 0;
-let rotationStartMouseAngle = 0;
+let axisRotation = null;
 
-zoomCanvas.addEventListener('mousedown', event => {
-  if (!state.pixels || !state.selecting || state.scaling) return;
-  
+function getOriginScreenPosition() {
   const rect = zoomCanvas.getBoundingClientRect();
-  const x = (event.clientX - rect.left) / (rect.width / state.width);
-  const y = (event.clientY - rect.top) / (rect.height / state.height);
-  
-  // Check if click is near the origin (within 20px)
-  const dist = Math.sqrt((x - state.originX) ** 2 + (y - state.originY) ** 2);
-  if (dist < 20) {
-    isRotatingAxis = true;
-    rotationStartAngle = state.axisAngle;
-    // Calculate initial angle from origin to mouse
-    rotationStartMouseAngle = Math.atan2(y - state.originY, x - state.originX);
+  return {
+    x: rect.left + state.originX / state.width * rect.width,
+    y: rect.top + state.originY / state.height * rect.height
+  };
+}
+
+function getAxisUnderPointer(event) {
+  if (!state.width || !state.height) return null;
+  const rect = zoomCanvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  const origin = getOriginScreenPosition();
+  const dx = event.clientX - origin.x;
+  const dy = event.clientY - origin.y;
+  const xDistance = Math.abs(dx * Math.sin(state.axisAngle) - dy * Math.cos(state.axisAngle));
+  const yDistance = Math.abs(dx * Math.cos(state.axisAngle) + dy * Math.sin(state.axisAngle));
+  if (Math.min(xDistance, yDistance) > 14) return null;
+  return xDistance <= yDistance ? 'x' : 'y';
+}
+
+function updateAxisRotationCursor(event, axis = getAxisUnderPointer(event)) {
+  if (!state.pixels || !state.selecting || state.scaling || !axis) {
+    axisRotationCursor.hidden = true;
+    zoomCanvas.style.cursor = '';
+    return;
   }
-});
 
-document.addEventListener('mousemove', event => {
-  if (!isRotatingAxis || !state.pixels) return;
-  
   const rect = zoomCanvas.getBoundingClientRect();
-  const x = (event.clientX - rect.left) / (rect.width / state.width);
-  const y = (event.clientY - rect.top) / (rect.height / state.height);
-  
-  // Calculate new angle from origin to current mouse position
-  const currentMouseAngle = Math.atan2(y - state.originY, x - state.originX);
-  
-  // Update axis angle based on mouse movement
-  state.axisAngle = rotationStartAngle + (currentMouseAngle - rotationStartMouseAngle);
-  
-  // Redraw everything
-  drawMeasurement();
-  drawChart();
+  axisRotationCursor.style.left = `${(event.clientX - rect.left) / rect.width * 100}%`;
+  axisRotationCursor.style.top = `${(event.clientY - rect.top) / rect.height * 100}%`;
+  const origin = getOriginScreenPosition();
+  const radialAngle = Math.atan2(event.clientY - origin.y, event.clientX - origin.x);
+  const angle = radialAngle + Math.PI / 2;
+  axisRotationCursor.style.transform = `translate(-50%, -50%) rotate(${angle}rad)`;
+  axisRotationCursor.hidden = false;
+  zoomCanvas.style.cursor = 'none';
+}
+
+zoomCanvas.addEventListener('pointermove', event => {
+  if (axisRotation && axisRotation.pointerId === event.pointerId) {
+    const currentAngle = Math.atan2(event.clientY - axisRotation.originY, event.clientX - axisRotation.originX);
+    const angleDelta = Math.atan2(
+      Math.sin(currentAngle - axisRotation.lastMouseAngle),
+      Math.cos(currentAngle - axisRotation.lastMouseAngle)
+    );
+    axisRotation.lastMouseAngle = currentAngle;
+    state.axisAngle += angleDelta;
+    if (Math.abs(state.axisAngle - axisRotation.startAxisAngle) > 0.01) axisRotation.moved = true;
+    drawMeasurement();
+    drawChart();
+    updateAxisRotationCursor(event, axisRotation.axis);
+    event.preventDefault();
+    event.stopPropagation();
+    return;
+  }
+
+  updateAxisRotationCursor(event);
 });
 
-document.addEventListener('mouseup', () => {
-  isRotatingAxis = false;
+zoomCanvas.addEventListener('pointerdown', event => {
+  if (event.button !== 0 || !state.pixels || !state.selecting || state.scaling) return;
+  const axis = getAxisUnderPointer(event);
+  if (!axis) return;
+  const origin = getOriginScreenPosition();
+  axisRotation = {
+    pointerId: event.pointerId,
+    axis,
+    originX: origin.x,
+    originY: origin.y,
+    lastMouseAngle: Math.atan2(event.clientY - origin.y, event.clientX - origin.x),
+    startAxisAngle: state.axisAngle,
+    moved: false
+  };
+  zoomCanvas.setPointerCapture(event.pointerId);
+  updateAxisRotationCursor(event, axis);
+  event.preventDefault();
+  event.stopPropagation();
 });
+
+function finishAxisRotation(event, cancelled = false) {
+  if (!axisRotation || axisRotation.pointerId !== event.pointerId) return;
+  const moved = axisRotation.moved;
+  if (zoomCanvas.hasPointerCapture(event.pointerId)) zoomCanvas.releasePointerCapture(event.pointerId);
+  axisRotation = null;
+  updateAxisRotationCursor(event);
+  if (moved && !cancelled) {
+    suppressAxisRotationClick = true;
+    setTimeout(() => { suppressAxisRotationClick = false; }, 0);
+  }
+}
+
+zoomCanvas.addEventListener('pointerup', event => finishAxisRotation(event));
+zoomCanvas.addEventListener('pointercancel', event => finishAxisRotation(event, true));
